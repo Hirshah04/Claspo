@@ -312,7 +312,6 @@ export default function Hero({ activeCoupon = null }: { activeCoupon?: ActiveHer
                   width: "100%",
                   height: "340px",
                   borderRadius: "12px",
-                  background: "radial-gradient(circle at center, #FFF5ED 0%, #F5F5F5 100%)",
                   overflow: "hidden",
                   display: "flex",
                   alignItems: "center",
