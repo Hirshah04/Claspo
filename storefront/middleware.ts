@@ -81,7 +81,9 @@ export async function middleware(request: NextRequest) {
 
   if (
     pathname === "/api/product-manager/auth/login" ||
-    pathname === "/api/product-manager/auth/logout"
+    pathname === "/api/product-manager/auth/logout" ||
+    pathname === "/api/product-manager/auth/forgot-password" ||
+    pathname === "/api/product-manager/auth/reset-password"
   ) {
     return NextResponse.next()
   }
