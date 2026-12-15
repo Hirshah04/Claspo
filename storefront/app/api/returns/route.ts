@@ -9,7 +9,9 @@ import {
   getProducts,
   getReturnRequests,
   getUserByEmail,
+  getWalletTransactions,
 } from "@/lib/sheets"
+import { calculateEligibleRefundAmount } from "@/lib/return-refund"
 import { getEffectivePricing } from "@/lib/pricing"
 import { stripEmoji } from "@/lib/sanitize"
 import { paginateItems, parsePaginationParams, sortByDateDesc } from "@/lib/pagination"
@@ -157,20 +159,18 @@ export async function POST(request: Request) {
       totalOrderedUnits = 1
     }
 
-    // Use eligible full-order amount from original order records
-    const isPaid = (order.paymentStatus || "").trim().toLowerCase() === "paid"
-    const paidTotal = Math.round((Number(order.totalAmount || order.amount || 0) + Number(order.discount || 0)) * 100) / 100
-    const orderRecordSubtotal = Number(order.subtotal) > 0 ? Number(order.subtotal) : Number(order.totalAmount || order.amount || 0)
-    const requestedAmount =
-      requestType === "Cancellation"
-        ? isPaid
-          ? paidTotal > 0
-            ? paidTotal
-            : Math.round((orderRecordSubtotal > 0 ? orderRecordSubtotal : calculatedItemsSubtotal) * 100) / 100
-          : 0
-        : Math.round(
-            (orderRecordSubtotal > 0 ? orderRecordSubtotal : calculatedItemsSubtotal) * 100
-          ) / 100
+    // Use eligible full-order amount from original order & wallet transaction records
+    const walletTxs = await getWalletTransactions()
+    const walletDebitedFromTx = walletTxs
+      .filter((tx) => tx.transactionType === "Debit" && tx.orderId === order.orderId)
+      .reduce((sum, tx) => sum + tx.amount, 0)
+
+    const requestedAmount = calculateEligibleRefundAmount({
+      order,
+      requestType,
+      walletDebitedFromTx,
+      calculatedItemsSubtotal,
+    })
 
     if (requestType !== "Cancellation" && requestedAmount <= 0) {
       return NextResponse.json({ error: "Unable to verify eligible return amount for this order." }, { status: 400 })

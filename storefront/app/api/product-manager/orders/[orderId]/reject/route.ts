@@ -10,11 +10,18 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { requirePMSession } from "@/lib/pm-auth"
 import { hasPMRole } from "@/lib/pm-roles"
-import { rejectOrder, getAllOrders, restoreStockForOrder } from "@/lib/sheets"
+import {
+  rejectOrder,
+  getAllOrders,
+  getWalletTransactions,
+  restoreStockForOrder,
+  saveOrderRefundDetails,
+} from "@/lib/sheets"
+import { getOrderPaymentAllocation } from "@/lib/return-refund"
 
 const rejectSchema = z.object({
   rejectionReason: z.string().trim().max(500).optional().default(""),
-  refundPayment: z.boolean().default(true),
+  refundPayment: z.boolean().default(false),
 })
 
 export async function POST(
@@ -98,32 +105,76 @@ export async function POST(
     console.error("Stock restore failed on rejection:", err)
   }
 
-  // 3. Issue Razorpay refund if requested and payment was collected
+  // 3. Record refund status & optionally issue Razorpay refund if requested
+  const walletTxs = await getWalletTransactions()
+  const walletDebitedFromTx = walletTxs
+    .filter((tx) => tx.transactionType === "Debit" && tx.orderId === order.orderId)
+    .reduce((sum, tx) => sum + tx.amount, 0)
+  const { totalPaid, externalPaid } = getOrderPaymentAllocation(order, walletDebitedFromTx)
+  const isPaid = (order.paymentStatus || "").trim().toLowerCase() === "paid"
+  const hasRefundablePayment = (isPaid || walletDebitedFromTx > 0) && totalPaid > 0
+
   let refundIssued = false
   let refundError: string | undefined
-  if (refundPayment && order.transactionId && order.paymentStatus === "Paid") {
+  let refundStatus = hasRefundablePayment ? "Refund Pending" : "No Refund Required"
+  let refundMethod: string | undefined
+  let refundTransactionId: string | undefined
+  let refundAmount: number | undefined
+  let refundDate: string | undefined
+  let refundedBy: string | undefined
+
+  if (
+    refundPayment &&
+    externalPaid > 0 &&
+    order.transactionId &&
+    !order.transactionId.startsWith("WALLET-") &&
+    isPaid
+  ) {
     try {
       const Razorpay = (await import("razorpay")).default
       const razorpay = new Razorpay({
         key_id: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY_ID || "",
         key_secret: process.env.RAZORPAY_KEY_SECRET || "",
       })
-      await razorpay.payments.refund(order.transactionId, {
+      const rzpRefund = await razorpay.payments.refund(order.transactionId, {
+        amount: Math.round(externalPaid * 100),
+        receipt: `adm_cxl_${orderId}`.slice(0, 40),
         notes: {
           orderId,
           reason: body.rejectionReason || "Order rejected by store manager",
         },
       })
       refundIssued = true
+      refundStatus = rzpRefund?.status === "processed" ? "Refund Completed" : "Refund Initiated"
+      refundMethod = "Razorpay"
+      refundTransactionId = rzpRefund?.id
+      refundAmount = externalPaid
+      refundDate = new Date().toISOString()
+      refundedBy = session.email
     } catch (err: any) {
       console.error("Razorpay refund failed:", err)
       refundError = err.message || "Refund failed"
+      refundStatus = "Refund Failed"
+      refundMethod = "Razorpay"
     }
   }
+
+  await saveOrderRefundDetails({
+    orderId,
+    refundStatus,
+    refundMethod,
+    refundAmount,
+    refundTransactionId,
+    refundDate,
+    refundedBy,
+    refundError,
+    cancelledBy: session.email,
+  }).catch(() => {})
 
   revalidatePath("/secure-product-manager/orders")
   revalidatePath(`/secure-product-manager/orders/${orderId}`)
   revalidatePath("/secure-product-manager/order-tracking")
+  revalidatePath("/secure-product-manager/cancel-orders")
   revalidatePath("/track-order")
   revalidatePath("/account")
 

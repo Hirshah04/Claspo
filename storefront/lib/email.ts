@@ -839,3 +839,175 @@ export async function sendRegistrationOtpEmail(params: {
     return { success: false, error: err?.message || "Failed to send verification email" }
   }
 }
+
+export async function sendGatewayRefundInitiatedEmail(params: {
+  to: string
+  customerName: string
+  orderId: string
+  refundAmount: number
+  paymentMethod: string
+  refundStatus: string
+  refundTransactionId?: string
+}): Promise<{ success: boolean; error?: string }> {
+  const fromName = process.env.EMAIL_FROM_NAME ?? "CLASPO"
+  const storeUrl = process.env.NEXT_PUBLIC_STORE_URL ?? "https://claspo.store"
+
+  const eName = escapeHtml(params.customerName || "Customer")
+  const eOrderId = escapeHtml(params.orderId)
+  const eAmount = escapeHtml(
+    `₹${Number(params.refundAmount || 0).toLocaleString("en-IN", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`
+  )
+  const ePaymentMethod = escapeHtml(params.paymentMethod || "Original Payment Method")
+  const eStatus = escapeHtml(params.refundStatus || "Refund Initiated")
+  const eTxId = params.refundTransactionId ? escapeHtml(params.refundTransactionId) : ""
+
+  const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>CLASPO Refund Initiated</title></head>
+<body style="margin:0;padding:0;background:#FFF8F3;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#FFF8F3;padding:32px 16px;">
+    <tr><td align="center">
+      <table width="580" cellpadding="0" cellspacing="0" style="max-width:580px;width:100%;background:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid #E5E7EB;">
+        <tr><td style="background:#17191C;padding:26px 32px;text-align:center;">
+          <div style="font-size:12px;font-weight:800;letter-spacing:0.14em;color:#F36B12;text-transform:uppercase;margin-bottom:6px;">CLASPO</div>
+          <h1 style="margin:0;color:#FFFFFF;font-size:21px;font-weight:800;">Refund Initiated</h1>
+        </td></tr>
+        <tr><td style="padding:30px 32px;color:#17191C;font-size:15px;line-height:1.6;">
+          <p style="margin:0 0 14px;">Hi <strong>${eName}</strong>,</p>
+          <p style="margin:0 0 18px;color:#374151;">
+            Your refund for cancelled order <strong>${eOrderId}</strong> has been initiated to your original payment method. You should receive the amount within <strong>24–48 working hours</strong>.
+          </p>
+          <div style="background:#F9FAFB;border:1px solid #E5E7EB;border-radius:12px;padding:16px 18px;margin-bottom:20px;font-size:14px;color:#374151;">
+            <div style="margin-bottom:8px;"><strong>Order ID:</strong> ${eOrderId}</div>
+            <div style="margin-bottom:8px;"><strong>Refund Amount:</strong> <span style="color:#059669;font-weight:800;">${eAmount}</span></div>
+            <div style="margin-bottom:8px;"><strong>Original Payment Method:</strong> ${ePaymentMethod}</div>
+            <div style="margin-bottom:${eTxId ? "8px" : "0"};"><strong>Refund Status:</strong> ${eStatus}</div>
+            ${eTxId ? `<div><strong>Refund Reference ID:</strong> <span style="font-family:monospace;">${eTxId}</span></div>` : ""}
+          </div>
+          <p style="margin:0 0 22px;font-size:13.5px;color:#6B7280;">
+            Bank and card processing times may vary slightly depending on your payment provider.
+          </p>
+          <div style="text-align:center;">
+            <a href="${escapeHtml(storeUrl)}/track-order" style="display:inline-block;padding:12px 26px;background:#F36B12;color:#FFFFFF;text-decoration:none;border-radius:8px;font-weight:700;font-size:14.5px;">
+              View Order Status &rarr;
+            </a>
+          </div>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`
+
+  try {
+    if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
+      console.log(`[Email Mock] Gateway refund email queued for ${params.to} (Order ${params.orderId})`)
+      return { success: true }
+    }
+    await transporter.sendMail({
+      from: `"${fromName}" <${process.env.GMAIL_USER}>`,
+      to: params.to,
+      subject: `CLASPO Refund Initiated for Order ${params.orderId} (${eAmount})`,
+      html,
+    })
+    return { success: true }
+  } catch (err: any) {
+    console.error(`Failed to send gateway refund email to ${params.to}:`, err)
+    return { success: false, error: err?.message || "Failed to send refund email" }
+  }
+}
+
+export async function sendUpiRefundCompletedEmail(params: {
+  to: string
+  customerName: string
+  orderId: string
+  refundAmount: number
+  upiTransactionId: string
+  customerUpiId: string
+  refundDate: string
+}): Promise<{ success: boolean; error?: string }> {
+  const fromName = process.env.EMAIL_FROM_NAME ?? "CLASPO"
+  const storeUrl = process.env.NEXT_PUBLIC_STORE_URL ?? "https://claspo.store"
+
+  const eName = escapeHtml(params.customerName || "Customer")
+  const eOrderId = escapeHtml(params.orderId)
+  const eAmount = escapeHtml(
+    `₹${Number(params.refundAmount || 0).toLocaleString("en-IN", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`
+  )
+  const eUtr = escapeHtml(params.upiTransactionId)
+  const eUpiId = escapeHtml(params.customerUpiId)
+  const parsedDate = new Date(params.refundDate)
+  const formattedDate = Number.isNaN(parsedDate.getTime())
+    ? params.refundDate
+    : parsedDate.toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      }) + " IST"
+  const eDate = escapeHtml(formattedDate)
+
+  const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>CLASPO UPI Refund Completed</title></head>
+<body style="margin:0;padding:0;background:#FFF8F3;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#FFF8F3;padding:32px 16px;">
+    <tr><td align="center">
+      <table width="580" cellpadding="0" cellspacing="0" style="max-width:580px;width:100%;background:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid #E5E7EB;">
+        <tr><td style="background:#17191C;padding:26px 32px;text-align:center;">
+          <div style="font-size:12px;font-weight:800;letter-spacing:0.14em;color:#F36B12;text-transform:uppercase;margin-bottom:6px;">CLASPO</div>
+          <h1 style="margin:0;color:#FFFFFF;font-size:21px;font-weight:800;">UPI Refund Completed</h1>
+        </td></tr>
+        <tr><td style="padding:30px 32px;color:#17191C;font-size:15px;line-height:1.6;">
+          <p style="margin:0 0 14px;">Hi <strong>${eName}</strong>,</p>
+          <p style="margin:0 0 18px;color:#374151;">
+            Your refund for cancelled order <strong>${eOrderId}</strong> has been transferred to your UPI account (<strong>${eUpiId}</strong>).
+          </p>
+          <div style="background:#F9FAFB;border:1px solid #E5E7EB;border-radius:12px;padding:16px 18px;margin-bottom:20px;font-size:14px;color:#374151;">
+            <div style="margin-bottom:8px;"><strong>Order ID:</strong> ${eOrderId}</div>
+            <div style="margin-bottom:8px;"><strong>Refund Amount:</strong> <span style="color:#059669;font-weight:800;">${eAmount}</span></div>
+            <div style="margin-bottom:8px;"><strong>Refund Method:</strong> UPI Transfer</div>
+            <div style="margin-bottom:8px;"><strong>Customer UPI ID:</strong> <span style="font-family:monospace;">${eUpiId}</span></div>
+            <div style="margin-bottom:8px;"><strong>UPI Transaction Reference:</strong> <span style="font-family:monospace;">${eUtr}</span></div>
+            <div><strong>Refund Date:</strong> ${eDate}</div>
+          </div>
+          <div style="text-align:center;">
+            <a href="${escapeHtml(storeUrl)}/track-order" style="display:inline-block;padding:12px 26px;background:#F36B12;color:#FFFFFF;text-decoration:none;border-radius:8px;font-weight:700;font-size:14.5px;">
+              View Order Details &rarr;
+            </a>
+          </div>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`
+
+  try {
+    if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
+      console.log(`[Email Mock] UPI refund completed email queued for ${params.to} (Order ${params.orderId})`)
+      return { success: true }
+    }
+    await transporter.sendMail({
+      from: `"${fromName}" <${process.env.GMAIL_USER}>`,
+      to: params.to,
+      subject: `CLASPO UPI Refund Completed for Order ${params.orderId} (${eAmount})`,
+      html,
+    })
+    return { success: true }
+  } catch (err: any) {
+    console.error(`Failed to send UPI refund email to ${params.to}:`, err)
+    return { success: false, error: err?.message || "Failed to send UPI refund email" }
+  }
+}

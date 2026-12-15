@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import { usePathname } from "next/navigation"
@@ -11,8 +11,10 @@ import { canAccessPMPath, getPMRoleLabel, type PMRole } from "@/lib/pm-roles"
 interface PmSidebarProps {
   userEmail: string
   userRoles: PMRole[]
-  initialAcceptedCount?: number
+  initialProcessingCount?: number
 }
+
+const ORDER_PROCESSING_HREF = "/secure-product-manager/order-tracking"
 
 const NAV_ITEMS = [
   {
@@ -87,6 +89,18 @@ const NAV_ITEMS = [
     ),
   },
   {
+    href: "/secure-product-manager/cancel-orders",
+    label: "Cancel Orders",
+    exact: false,
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <circle cx="12" cy="12" r="10" />
+        <line x1="15" y1="9" x2="9" y2="15" />
+        <line x1="9" y1="9" x2="15" y2="15" />
+      </svg>
+    ),
+  },
+  {
     href: "/secure-product-manager/blogs",
     label: "Blogs",
     exact: false,
@@ -139,31 +153,60 @@ const NAV_ITEMS = [
 export default function PmSidebar({
   userEmail,
   userRoles,
-  initialAcceptedCount = 0,
+  initialProcessingCount = 0,
 }: PmSidebarProps) {
   const pathname = usePathname()
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [acceptedCount, setAcceptedCount] = useState(initialAcceptedCount)
+  const [processingCount, setProcessingCount] = useState(initialProcessingCount)
+  const canViewOrders = canAccessPMPath(userRoles, ORDER_PROCESSING_HREF)
+
+  const fetchProcessingCount = useCallback(async () => {
+    if (!canViewOrders) return
+    try {
+      const res = await fetch("/api/product-manager/orders/processing-count", {
+        cache: "no-store",
+      })
+      if (!res.ok) return
+      const data = await res.json()
+      if (typeof data.count === "number" && Number.isFinite(data.count)) {
+        setProcessingCount(Math.max(0, data.count))
+      }
+    } catch {
+      // ignore transient polling errors
+    }
+  }, [canViewOrders])
+
+  useEffect(() => {
+    if (!canViewOrders) return
+    void fetchProcessingCount()
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void fetchProcessingCount()
+      }
+    }, 30000)
+
+    const onFocus = () => void fetchProcessingCount()
+    const onOrdersUpdated = (e: Event) => {
+      const delta = (e as CustomEvent<{ delta?: number }>).detail?.delta
+      if (typeof delta === "number" && Number.isFinite(delta) && delta !== 0) {
+        setProcessingCount((prev) => Math.max(0, prev + delta))
+      }
+      void fetchProcessingCount()
+    }
+
+    window.addEventListener("focus", onFocus)
+    window.addEventListener("pm-orders-updated", onOrdersUpdated)
+    return () => {
+      clearInterval(interval)
+      window.removeEventListener("focus", onFocus)
+      window.removeEventListener("pm-orders-updated", onOrdersUpdated)
+    }
+  }, [canViewOrders, fetchProcessingCount])
 
   useEffect(() => {
     setMobileOpen(false)
   }, [pathname])
-
-  useEffect(() => {
-    if (!canAccessPMPath(userRoles, "/secure-product-manager/order-tracking")) return
-    let cancelled = false
-    fetch("/api/product-manager/orders?page=1&limit=1", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!cancelled && data?.statusCounts) {
-          setAcceptedCount(Number(data.statusCounts.Accepted) || 0)
-        }
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [pathname, userRoles])
 
   useEffect(() => {
     if (!mobileOpen) return
@@ -246,37 +289,25 @@ export default function PmSidebar({
         </div>
 
         <nav className="pm-sidebar-nav" aria-label="Product Management Navigation">
-          {NAV_ITEMS.filter((item) => canAccessPMPath(userRoles, item.href)).map((item) => {
-            const active = isActive(item.href, item.exact)
-            const isOrderProcessing = item.href === "/secure-product-manager/order-tracking"
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`pm-nav-link${active ? " active" : ""}`}
-                onClick={() => setMobileOpen(false)}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-                {isOrderProcessing && (
-                  <span
-                    style={{
-                      marginLeft: "auto",
-                      fontSize: 11,
-                      fontWeight: 800,
-                      padding: "2px 8px",
-                      borderRadius: 999,
-                      background: active ? "rgba(255, 255, 255, 0.22)" : "rgba(243, 107, 18, 0.2)",
-                      color: active ? "#FFFFFF" : "#FDBA74",
-                      lineHeight: 1.4,
-                    }}
-                  >
-                    {acceptedCount}
-                  </span>
-                )}
-              </Link>
-            )
-          })}
+          {NAV_ITEMS.filter((item) => canAccessPMPath(userRoles, item.href)).map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`pm-nav-link${isActive(item.href, item.exact) ? " active" : ""}`}
+              onClick={() => setMobileOpen(false)}
+            >
+              {item.icon}
+              <span className="pm-nav-label">{item.label}</span>
+              {item.href === ORDER_PROCESSING_HREF && (
+                <span
+                  className="pm-nav-badge"
+                  aria-label={`${processingCount} orders waiting for processing`}
+                >
+                  ({processingCount})
+                </span>
+              )}
+            </Link>
+          ))}
         </nav>
 
         <div className="pm-sidebar-footer">

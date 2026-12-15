@@ -117,7 +117,10 @@ export function canAccessPMPath(userRoles: readonly PMRole[] | undefined, pathna
   ) {
     return hasPMRole(userRoles, ["order_status_manager", "return_cancel_manager", "refund_manager"])
   }
-  if (pathname.startsWith("/secure-product-manager/returns")) {
+  if (
+    pathname.startsWith("/secure-product-manager/returns") ||
+    pathname.startsWith("/secure-product-manager/cancel-orders")
+  ) {
     return hasPMRole(userRoles, ["return_cancel_manager", "refund_manager"])
   }
   if (
@@ -152,7 +155,10 @@ export function canAccessPMApiPath(userRoles: readonly PMRole[] | undefined, pat
   if (pathname.startsWith("/api/product-manager/orders")) {
     return hasPMRole(userRoles, ["order_status_manager", "return_cancel_manager", "refund_manager"])
   }
-  if (pathname.startsWith("/api/product-manager/returns")) {
+  if (
+    pathname.startsWith("/api/product-manager/returns") ||
+    pathname.startsWith("/api/product-manager/cancel-orders")
+  ) {
     return hasPMRole(userRoles, ["return_cancel_manager", "refund_manager"])
   }
   if (

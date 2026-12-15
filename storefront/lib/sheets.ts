@@ -18,6 +18,7 @@
  */
 
 import { google } from "googleapis"
+import { calculateEligibleRefundAmount } from "./return-refund"
 import { cache } from "react"
 import { Category, DEFAULT_CLASPO_CATEGORIES, DEFAULT_CATEGORY_NAMES } from "./categories"
 import { buildPaginationMeta, DEFAULT_PAGE_SIZE, type PaginationMeta } from "./pagination"
@@ -191,6 +192,18 @@ export const REQUIRED_SHEETS = {
     "couponCode",
     "couponDiscountPercent",
     "couponDiscountAmount",
+    "refundStatus",
+    "refundMethod",
+    "refundAmount",
+    "refundTransactionId",
+    "refundDate",
+    "refundedBy",
+    "refundError",
+    "cancelledBy",
+    "refundId",
+    "refundUpiId",
+    "refundInitiatedAt",
+    "refundEmailStatus",
   ],
   OrderSequence: ["orderId", "allocatedAt"],
   Coupons: [
@@ -592,6 +605,19 @@ export interface Order {
   couponCode?: string
   couponDiscountPercent?: number
   couponDiscountAmount?: number
+  // Admin cancellation & refund tracking fields
+  refundStatus?: string
+  refundMethod?: string
+  refundAmount?: number
+  refundTransactionId?: string
+  refundDate?: string
+  refundedBy?: string
+  refundError?: string
+  cancelledBy?: string
+  refundId?: string
+  refundUpiId?: string
+  refundInitiatedAt?: string
+  refundEmailStatus?: string
 }
 
 export interface CouponRecord {
@@ -1810,13 +1836,102 @@ export async function cancelOrderByCustomer(
   cancellationReason = "",
   changedBy = "customer"
 ): Promise<{ success: boolean; error?: string; order?: Order }> {
-  return transitionOrderStatus({
+  const res = await transitionOrderStatus({
     orderId,
     newStatus: "Cancelled",
     changedBy,
     rejectionReason: cancellationReason,
     remarks: cancellationReason ? `Cancelled by customer: ${cancellationReason}` : "Cancelled by customer",
   })
+  if (res.success) {
+    await saveOrderRefundDetails({ orderId, cancelledBy: "Customer" }).catch(() => {})
+  }
+  return res
+}
+
+let orderRefundLockChain: Promise<void> = Promise.resolve()
+export async function withOrderRefundLock<T>(fn: () => Promise<T>): Promise<T> {
+  let release!: () => void
+  const prev = orderRefundLockChain
+  orderRefundLockChain = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await prev
+  try {
+    return await fn()
+  } finally {
+    release()
+  }
+}
+
+export async function saveOrderRefundDetails(params: {
+  orderId: string
+  refundStatus?: string
+  refundMethod?: string
+  refundAmount?: number
+  refundTransactionId?: string
+  refundDate?: string
+  refundedBy?: string
+  refundError?: string
+  cancelledBy?: string
+  refundId?: string
+  refundUpiId?: string
+  refundInitiatedAt?: string
+  refundEmailStatus?: string
+}): Promise<{ success: boolean; order?: Order; error?: string }> {
+  if (!isSheetsConfigured()) {
+    return { success: false, error: "Google Sheets database is not configured." }
+  }
+  invalidateOrdersCache()
+  const orders = await getAllOrders()
+  const match = orders.find((o) => o.orderId === params.orderId)
+  if (!match || !match.rowIndex) {
+    return { success: false, error: "Order not found" }
+  }
+
+  const nextValues: Order = {
+    ...match,
+    ...(params.refundStatus !== undefined ? { refundStatus: params.refundStatus } : {}),
+    ...(params.refundMethod !== undefined ? { refundMethod: params.refundMethod } : {}),
+    ...(params.refundAmount !== undefined ? { refundAmount: params.refundAmount } : {}),
+    ...(params.refundTransactionId !== undefined ? { refundTransactionId: params.refundTransactionId } : {}),
+    ...(params.refundDate !== undefined ? { refundDate: params.refundDate } : {}),
+    ...(params.refundedBy !== undefined ? { refundedBy: params.refundedBy } : {}),
+    ...(params.refundError !== undefined ? { refundError: params.refundError } : {}),
+    ...(params.cancelledBy !== undefined ? { cancelledBy: params.cancelledBy } : {}),
+    ...(params.refundId !== undefined ? { refundId: params.refundId } : {}),
+    ...(params.refundUpiId !== undefined ? { refundUpiId: params.refundUpiId } : {}),
+    ...(params.refundInitiatedAt !== undefined ? { refundInitiatedAt: params.refundInitiatedAt } : {}),
+    ...(params.refundEmailStatus !== undefined ? { refundEmailStatus: params.refundEmailStatus } : {}),
+  }
+
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+
+  await sheets.spreadsheets.values.update({
+    spreadsheetId,
+    range: `Orders!BE${match.rowIndex}:BP${match.rowIndex}`,
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [[
+        nextValues.refundStatus ?? "",
+        nextValues.refundMethod ?? "",
+        nextValues.refundAmount != null ? nextValues.refundAmount : "",
+        nextValues.refundTransactionId ?? "",
+        nextValues.refundDate ?? "",
+        nextValues.refundedBy ?? "",
+        nextValues.refundError ?? "",
+        nextValues.cancelledBy ?? "",
+        nextValues.refundId ?? "",
+        nextValues.refundUpiId ?? "",
+        nextValues.refundInitiatedAt ?? "",
+        nextValues.refundEmailStatus ?? "",
+      ]],
+    },
+  })
+  invalidateOrdersCache()
+  return { success: true, order: nextValues }
 }
 
 export async function generateNextOrderId(): Promise<string> {
@@ -1939,6 +2054,19 @@ export async function appendOrder(orderData: {
   couponCode?: string
   couponDiscountPercent?: number
   couponDiscountAmount?: number
+  // Admin cancellation & refund tracking fields
+  refundStatus?: string
+  refundMethod?: string
+  refundAmount?: number
+  refundTransactionId?: string
+  refundDate?: string
+  refundedBy?: string
+  refundError?: string
+  cancelledBy?: string
+  refundId?: string
+  refundUpiId?: string
+  refundInitiatedAt?: string
+  refundEmailStatus?: string
 }): Promise<string> {
   const orderId = orderData.orderId || (await generateNextOrderId())
   const orderSequence = orderId.match(/^ORD-(\d{1,7})$/)?.[1]
@@ -2132,6 +2260,18 @@ export async function appendOrder(orderData: {
           orderData.couponCode || "",
           orderData.couponDiscountPercent != null ? orderData.couponDiscountPercent : "",
           orderData.couponDiscountAmount != null ? orderData.couponDiscountAmount : "",
+          "", // refundStatus
+          "", // refundMethod
+          "", // refundAmount
+          "", // refundTransactionId
+          "", // refundDate
+          "", // refundedBy
+          "", // refundError
+          "", // cancelledBy
+          "", // refundId
+          "", // refundUpiId
+          "", // refundInitiatedAt
+          "", // refundEmailStatus
         ],
       ],
     },
@@ -2239,6 +2379,18 @@ function mapOrderRow(r: any[], rowIndex: number): Order {
     couponCode: (r[53] ?? "").trim() || undefined,
     couponDiscountPercent: r[54] !== undefined && r[54] !== "" ? Number(r[54]) : undefined,
     couponDiscountAmount: r[55] !== undefined && r[55] !== "" ? Number(r[55]) : undefined,
+    refundStatus: (r[56] ?? "").trim() || undefined,
+    refundMethod: (r[57] ?? "").trim() || undefined,
+    refundAmount: r[58] !== undefined && r[58] !== "" ? Number(r[58]) : undefined,
+    refundTransactionId: (r[59] ?? "").trim() || undefined,
+    refundDate: (r[60] ?? "").trim() || undefined,
+    refundedBy: (r[61] ?? "").trim() || undefined,
+    refundError: (r[62] ?? "").trim() || undefined,
+    cancelledBy: (r[63] ?? "").trim() || undefined,
+    refundId: (r[64] ?? "").trim() || undefined,
+    refundUpiId: (r[65] ?? "").trim() || undefined,
+    refundInitiatedAt: (r[66] ?? "").trim() || undefined,
+    refundEmailStatus: (r[67] ?? "").trim() || undefined,
   }
 }
 
@@ -2256,7 +2408,7 @@ export const getOrdersByEmail = withTTL(async (email: string): Promise<Order[]> 
 
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "Orders!A2:BD",
+      range: "Orders!A2:BP",
     })
 
     const rows = res.data.values ?? []
@@ -2282,7 +2434,7 @@ export const getOrdersByUserId = withTTL(async (userId: string): Promise<Order[]
 
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "Orders!A2:BD",
+      range: "Orders!A2:BP",
     })
 
     const rows = res.data.values ?? []
@@ -2308,7 +2460,7 @@ export const getAllOrders = withTTL(async (): Promise<Order[]> => {
 
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "Orders!A2:BD",
+      range: "Orders!A2:BP",
     })
 
     const rows = res.data.values ?? []
@@ -5021,8 +5173,12 @@ export async function creditCustomerWallet(params: {
 
   return withWalletLock(async () => {
     await ensureAllSheetsInitialized()
-    const existingTxs = await getWalletTransactions(params.customerId)
-    const duplicate = existingTxs.find(
+    const allTxs = await getWalletTransactions()
+    const normCid = params.customerId.trim().toLowerCase()
+    const existingTxs = allTxs.filter(
+      (tx) => tx.customerId.trim().toLowerCase() === normCid
+    )
+    const duplicate = allTxs.find(
       (tx) =>
         tx.transactionType === "Credit" &&
         ((params.referenceId && tx.referenceId === params.referenceId) ||
@@ -5347,7 +5503,7 @@ export async function updateReturnRequestStatus(params: {
       throw new Error("A rejection reason is required.")
     }
 
-    const resolvedApprovedAmount =
+    let resolvedApprovedAmount =
       params.nextStatus === "Wallet Credited"
         ? roundCurrency(
             params.approvedAmount != null && params.approvedAmount > 0
@@ -5362,12 +5518,42 @@ export async function updateReturnRequestStatus(params: {
 
     let walletCredited: { transactionId: string; availableBalance: number; alreadyProcessed: boolean } | undefined
     if (params.nextStatus === "Wallet Credited") {
+      const [allOrders, allWalletTxs] = await Promise.all([
+        getAllOrders(),
+        getWalletTransactions(),
+      ])
+      const targetOrder = allOrders.find((o) => o.orderId === current.orderId)
+      const orderWalletDebits = allWalletTxs.filter(
+        (tx) => tx.transactionType === "Debit" && tx.orderId === current.orderId
+      )
+      const walletDebitedFromTx = orderWalletDebits.reduce((sum, tx) => sum + tx.amount, 0)
+
+      if (targetOrder) {
+        const maxEligibleRefund = calculateEligibleRefundAmount({
+          order: targetOrder,
+          requestType: current.requestType === "Cancellation" ? "Cancellation" : "Return",
+          walletDebitedFromTx,
+        })
+        if (maxEligibleRefund > 0) {
+          resolvedApprovedAmount = roundCurrency(
+            Math.min(resolvedApprovedAmount, maxEligibleRefund)
+          )
+        }
+      }
+
       if (!isCancellation && resolvedApprovedAmount <= 0) {
         throw new Error("Approved return amount must be greater than zero before crediting wallet.")
       }
       if (resolvedApprovedAmount > 0) {
+        const walletCustomerId =
+          orderWalletDebits[0]?.customerId ||
+          targetOrder?.userId ||
+          current.customerId ||
+          targetOrder?.email?.toLowerCase() ||
+          current.customerId
+
         const creditRes = await creditCustomerWallet({
-          customerId: current.customerId,
+          customerId: walletCustomerId,
           amount: resolvedApprovedAmount,
           referenceId: current.returnId,
           orderId: current.orderId,
@@ -6105,9 +6291,16 @@ export async function getOrderStatusCountsFromSheet(): Promise<Record<string, nu
     })
     const rows = res.data.values ?? []
     const counts: Record<string, number> = {}
+    const seenOrderIds = new Set<string>()
     for (const r of rows) {
-      if (!r[0]) continue
-      const status = String(r[14] || "Processing").trim() || "Processing"
+      const orderId = String(r[0] ?? "").trim()
+      if (!orderId || seenOrderIds.has(orderId)) continue
+      seenOrderIds.add(orderId)
+
+      const paymentStatus = String(r[13] ?? "").trim()
+      const status =
+        String(r[14] ?? "").trim() ||
+        (paymentStatus === "Paid" ? "Accepted" : "Processing")
       counts[status] = (counts[status] || 0) + 1
     }
     return counts
