@@ -8,10 +8,18 @@ import "@/styles/product-manager.css"
 function LoginFormContent() {
   const searchParams = useSearchParams()
   const errorParam = searchParams.get("error")
+  const modeParam = searchParams.get("mode")
+  const resetToken = searchParams.get("token") || ""
+  const resetEmail = searchParams.get("email") || ""
 
-  const [email, setEmail] = useState("")
+  const [view, setView] = useState<"login" | "forgot" | "reset">(
+    modeParam === "reset" && resetToken ? "reset" : "login"
+  )
+  const [email, setEmail] = useState(resetEmail)
   const [password, setPassword] = useState("")
+  const [confirmPassword, setConfirmPassword] = useState("")
   const [loading, setLoading] = useState(false)
+  const [successMsg, setSuccessMsg] = useState("")
   const [error, setError] = useState(
     errorParam === "unauthorized"
       ? "Your manager session has expired or requires authentication. Please sign in."
@@ -20,6 +28,79 @@ function LoginFormContent() {
       : ""
   )
   const [showPassword, setShowPassword] = useState(false)
+
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (loading) return
+    const targetEmail = email.trim()
+    if (!targetEmail) {
+      setError("Please enter your manager email address.")
+      return
+    }
+    setError("")
+    setSuccessMsg("")
+    setLoading(true)
+    try {
+      const res = await fetch("/api/product-manager/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: targetEmail }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setError(data?.error || "Unable to send reset email.")
+      } else {
+        setSuccessMsg(
+          data?.message ||
+            "If an active manager account exists for this email, a password reset link has been sent."
+        )
+      }
+    } catch {
+      setError("Unable to reach authentication service. Please try again.")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (loading) return
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.")
+      return
+    }
+    if (password !== confirmPassword) {
+      setError("Passwords do not match.")
+      return
+    }
+    setError("")
+    setSuccessMsg("")
+    setLoading(true)
+    try {
+      const res = await fetch("/api/product-manager/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: resetEmail || undefined,
+          token: resetToken,
+          password,
+          confirmPassword,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setError(data?.error || "Unable to reset password.")
+      } else {
+        setSuccessMsg(data?.message || "Password updated. You can now sign in.")
+        setPassword("")
+        setConfirmPassword("")
+      }
+    } catch {
+      setError("Unable to reach authentication service. Please try again.")
+    } finally {
+      setLoading(false)
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -107,12 +188,39 @@ function LoginFormContent() {
             letterSpacing: "-0.02em",
           }}
         >
-          Product Management
+          {view === "forgot"
+            ? "Reset Manager Password"
+            : view === "reset"
+            ? "Set New Password"
+            : "Product Management"}
         </h1>
         <p style={{ fontSize: 13.5, color: "#6B7280", margin: 0 }}>
-          Restricted to authorized product operations only.
+          {view === "forgot"
+            ? "Enter your registered manager email to receive a reset link."
+            : view === "reset"
+            ? "Choose a strong new password (at least 8 characters)."
+            : "Restricted to authorized product operations only."}
         </p>
       </div>
+
+      {/* Success Alert */}
+      {successMsg && (
+        <div
+          style={{
+            padding: "12px 16px",
+            background: "#ECFDF5",
+            border: "1px solid #A7F3D0",
+            borderRadius: 8,
+            color: "#065F46",
+            fontSize: 13.5,
+            fontWeight: 600,
+            marginBottom: 20,
+            lineHeight: 1.4,
+          }}
+        >
+          ✓ {successMsg}
+        </div>
+      )}
 
       {/* Error Alert */}
       {error && (
@@ -133,7 +241,194 @@ function LoginFormContent() {
         </div>
       )}
 
-      {/* Login Form */}
+      {/* Forms */}
+      {view === "forgot" ? (
+        <form onSubmit={handleForgotSubmit} noValidate>
+          <div style={{ marginBottom: 22 }}>
+            <label
+              style={{
+                display: "block",
+                fontSize: 13,
+                fontWeight: 700,
+                color: "#374151",
+                marginBottom: 6,
+              }}
+            >
+              Manager Email
+            </label>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Enter your manager email"
+              required
+              autoComplete="username"
+              style={{
+                width: "100%",
+                padding: "12px 14px",
+                border: "1.5px solid #E5E7EB",
+                borderRadius: 8,
+                fontSize: 14,
+                fontWeight: 600,
+                color: "#17191C",
+                background: "#FAFAFA",
+                boxSizing: "border-box",
+                outline: "none",
+              }}
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            style={{
+              width: "100%",
+              padding: "13px 20px",
+              background: "#F36B12",
+              color: "#FFFFFF",
+              border: "none",
+              borderRadius: 8,
+              fontSize: 14.5,
+              fontWeight: 700,
+              cursor: loading ? "not-allowed" : "pointer",
+              opacity: loading ? 0.7 : 1,
+              marginBottom: 12,
+            }}
+          >
+            {loading ? "Sending Reset Link…" : "Send Reset Link"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setView("login")
+              setError("")
+              setSuccessMsg("")
+            }}
+            style={{
+              width: "100%",
+              padding: "10px 16px",
+              background: "transparent",
+              color: "#4B5563",
+              border: "1px solid #E5E7EB",
+              borderRadius: 8,
+              fontSize: 13.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            ← Back to Sign In
+          </button>
+        </form>
+      ) : view === "reset" ? (
+        <form onSubmit={handleResetSubmit} noValidate>
+          <div style={{ marginBottom: 16 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+              <label style={{ fontSize: 13, fontWeight: 700, color: "#374151" }}>
+                New Password
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                style={{
+                  background: "none",
+                  border: "none",
+                  fontSize: 12,
+                  color: "#F36B12",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  padding: 0,
+                }}
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
+            <input
+              type={showPassword ? "text" : "password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Minimum 8 characters"
+              required
+              minLength={8}
+              style={{
+                width: "100%",
+                padding: "12px 14px",
+                border: "1.5px solid #E5E7EB",
+                borderRadius: 8,
+                fontSize: 14,
+                boxSizing: "border-box",
+                outline: "none",
+              }}
+            />
+          </div>
+
+          <div style={{ marginBottom: 22 }}>
+            <label style={{ display: "block", fontSize: 13, fontWeight: 700, color: "#374151", marginBottom: 6 }}>
+              Confirm Password
+            </label>
+            <input
+              type={showPassword ? "text" : "password"}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Re-enter new password"
+              required
+              minLength={8}
+              style={{
+                width: "100%",
+                padding: "12px 14px",
+                border: "1.5px solid #E5E7EB",
+                borderRadius: 8,
+                fontSize: 14,
+                boxSizing: "border-box",
+                outline: "none",
+              }}
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            style={{
+              width: "100%",
+              padding: "13px 20px",
+              background: "#F36B12",
+              color: "#FFFFFF",
+              border: "none",
+              borderRadius: 8,
+              fontSize: 14.5,
+              fontWeight: 700,
+              cursor: loading ? "not-allowed" : "pointer",
+              opacity: loading ? 0.7 : 1,
+              marginBottom: 12,
+            }}
+          >
+            {loading ? "Updating Password…" : "Update Password"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setView("login")
+              setError("")
+              setSuccessMsg("")
+              window.history.replaceState({}, "", "/secure-product-login")
+            }}
+            style={{
+              width: "100%",
+              padding: "10px 16px",
+              background: "transparent",
+              color: "#4B5563",
+              border: "1px solid #E5E7EB",
+              borderRadius: 8,
+              fontSize: 13.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            ← Back to Sign In
+          </button>
+        </form>
+      ) : (
       <form
         onSubmit={handleSubmit}
         action="/api/product-manager/auth/login"
@@ -176,6 +471,27 @@ function LoginFormContent() {
             onFocus={(e) => (e.currentTarget.style.borderColor = "#F36B12")}
             onBlur={(e) => (e.currentTarget.style.borderColor = "#E5E7EB")}
           />
+          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+            <button
+              type="button"
+              onClick={() => {
+                setView("forgot")
+                setError("")
+                setSuccessMsg("")
+              }}
+              style={{
+                background: "none",
+                border: "none",
+                fontSize: 12.5,
+                color: "#F36B12",
+                fontWeight: 600,
+                cursor: "pointer",
+                padding: 0,
+              }}
+            >
+              Forgot password?
+            </button>
+          </div>
         </div>
 
         <div style={{ marginBottom: 26 }}>
@@ -228,6 +544,27 @@ function LoginFormContent() {
             onFocus={(e) => (e.currentTarget.style.borderColor = "#F36B12")}
             onBlur={(e) => (e.currentTarget.style.borderColor = "#E5E7EB")}
           />
+          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+            <button
+              type="button"
+              onClick={() => {
+                setView("forgot")
+                setError("")
+                setSuccessMsg("")
+              }}
+              style={{
+                background: "none",
+                border: "none",
+                fontSize: 12.5,
+                color: "#F36B12",
+                fontWeight: 600,
+                cursor: "pointer",
+                padding: 0,
+              }}
+            >
+              Forgot password?
+            </button>
+          </div>
         </div>
 
         <button
@@ -257,10 +594,11 @@ function LoginFormContent() {
           {loading ? "Signing In…" : "Sign In to Portal"}
         </button>
       </form>
+      )}
 
       <div style={{ marginTop: 24, textAlign: "center", borderTop: "1px solid #F3F4F6", paddingTop: 18 }}>
         <span style={{ fontSize: 12, color: "#9CA3AF" }}>
-          Protected Server Session • Single Manager Account
+          Protected Server Session • Role-Based Portal Access
         </span>
       </div>
     </div>
