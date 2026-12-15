@@ -78,7 +78,7 @@ const securityHeaders = [
       "frame-src https://accounts.google.com https://api.razorpay.com https://*.razorpay.com https://challenges.cloudflare.com",
       // Fetch/XHR/WebSockets: own API + Google OAuth + GA + dev HMR WebSockets + Razorpay
       "connect-src 'self' ws: wss: http: https: https://accounts.google.com https://oauth2.googleapis.com https://www.googleapis.com https://www.google-analytics.com https://analytics.google.com https://region1.google-analytics.com https://api.razorpay.com https://*.razorpay.com https://lumberjack.razorpay.com",
-      "form-action 'self' http://localhost:3000 http://localhost http://127.0.0.1:3000 http://127.0.0.1 http://192.168.56.1:3000 http://192.168.56.1 http://192.168.1.8:3000 http://192.168.1.8 http://192.168.*:* https://api.razorpay.com https://*.razorpay.com",
+      "form-action 'self' https://accounts.google.com http://localhost:3000 http://localhost http://127.0.0.1:3000 http://127.0.0.1 http://192.168.56.1:3000 http://192.168.56.1 http://192.168.1.8:3000 http://192.168.1.8 http://192.168.*:* https://api.razorpay.com https://*.razorpay.com",
       "base-uri 'self'",
     ].join("; "),
   },

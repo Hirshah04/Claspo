@@ -158,22 +158,6 @@ export default function PmSidebar({ userEmail, userRoles }: PmSidebarProps) {
   }, [pathname])
 
   useEffect(() => {
-    if (!canAccessPMPath(userRoles, "/secure-product-manager/order-tracking")) return
-    let cancelled = false
-    fetch("/api/product-manager/orders?page=1&limit=1", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!cancelled && data?.statusCounts) {
-          setAcceptedCount(Number(data.statusCounts.Accepted) || 0)
-        }
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [pathname, userRoles])
-
-  useEffect(() => {
     if (!mobileOpen) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMobileOpen(false)
