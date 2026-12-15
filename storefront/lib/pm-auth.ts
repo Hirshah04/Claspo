@@ -15,7 +15,12 @@ import crypto from "crypto"
 import bcrypt from "bcryptjs"
 import { cookies } from "next/headers"
 import { NextResponse } from "next/server"
-import { getProductManagerByEmail, updateProductManager } from "@/lib/sheets"
+import {
+  getAllProductManagers,
+  getProductManagerByEmail,
+  updateProductManager,
+  type ProductManager,
+} from "@/lib/sheets"
 import { hasPMRole, parsePMRoles, type PMRole } from "@/lib/pm-roles"
 
 export const PM_COOKIE_NAME = "claspo_pm_session"
@@ -24,6 +29,38 @@ const RATE_LIMIT_MAX_ATTEMPTS = 5
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000 // 15 minutes
 // Valid bcrypt format dummy hash used for constant-time rejection when account is missing
 const DUMMY_BCRYPT_HASH = "$2b$10$CwTycUXWue0Thq9StjUM0uJ8vfu9vMbMSHkDqTAF47UMebfHaciFI"
+const ENV_MANAGER_ID = "pm_env_super_admin"
+
+function getEnvSpecialManager(): {
+  managerId: string
+  email: string
+  passwordHash: string
+  role: string
+  roles: PMRole[]
+  tokenVersion: number
+} | null {
+  const email = (process.env.PM_MANAGER_EMAIL || process.env.PRODUCT_MANAGER_EMAIL || "")
+    .trim()
+    .toLowerCase()
+  const passwordHash = (
+    process.env.PM_MANAGER_PASSWORD_HASH ||
+    process.env.PRODUCT_MANAGER_PASSWORD_HASH ||
+    ""
+  )
+    .replace(/^["']|["']$/g, "")
+    .replace(/\\\$/g, "$")
+    .trim()
+
+  if (!email || !passwordHash) return null
+  return {
+    managerId: ENV_MANAGER_ID,
+    email,
+    passwordHash,
+    role: "super_admin",
+    roles: ["super_admin"],
+    tokenVersion: 1,
+  }
+}
 
 export interface PMSession {
   managerId: string
@@ -195,7 +232,50 @@ export async function authenticateProductManager(
     }
   }
 
-  const manager = await getProductManagerByEmail(cleanEmail).catch(() => null)
+  const envManager = getEnvSpecialManager()
+  if (envManager && cleanEmail === envManager.email) {
+    const isValidEnvPassword = await bcrypt
+      .compare(pass, envManager.passwordHash)
+      .catch(() => false)
+
+    if (!isValidEnvPassword) {
+      console.warn(`[PM Auth] Password verification failed (${envManager.managerId}).`)
+      recordFailedPMLoginAttempt(ip, cleanEmail)
+      return { success: false, error: "Invalid credentials or unauthorized account." }
+    }
+
+    clearPMLoginAttempts(ip, cleanEmail)
+    console.info(`[PM Auth] Authenticated special env manager (${envManager.managerId}).`)
+    const now = Math.floor(Date.now() / 1000)
+    return {
+      success: true,
+      session: {
+        managerId: envManager.managerId,
+        email: envManager.email,
+        role: envManager.role,
+        roles: envManager.roles,
+        tokenVersion: envManager.tokenVersion,
+        issuedAt: now,
+        expiresAt: now + SESSION_DURATION_SECONDS,
+      },
+    }
+  }
+
+  let manager: ProductManager | null = null
+  try {
+    getAllProductManagers.invalidate()
+    manager = await getProductManagerByEmail(cleanEmail)
+  } catch (err: any) {
+    console.error(
+      "[PM Auth] Database lookup failed:",
+      err?.message || "Unknown Google Sheets error"
+    )
+    return {
+      success: false,
+      error: "Unable to verify manager credentials due to a database connection error.",
+    }
+  }
+
   const roles = manager ? parsePMRoles(manager.role) : []
 
   const isAuthorizedAccount =
@@ -209,9 +289,22 @@ export async function authenticateProductManager(
   const isValidPassword = await bcrypt.compare(pass, hashToCompare).catch(() => false)
 
   if (!isAuthorizedAccount || !isValidPassword) {
+    if (!manager) {
+      console.warn("[PM Auth] Rejected login: no matching account found in ProductManagers.")
+    } else if (!manager.isActive) {
+      console.warn(`[PM Auth] Rejected login: account inactive (${manager.managerId}).`)
+    } else if (roles.length === 0) {
+      console.warn(`[PM Auth] Rejected login: no valid roles assigned (${manager.managerId}).`)
+    } else if (!manager.passwordHash) {
+      console.warn(`[PM Auth] Rejected login: missing password hash (${manager.managerId}).`)
+    } else if (!isValidPassword) {
+      console.warn(`[PM Auth] Rejected login: password verification failed (${manager.managerId}).`)
+    }
     recordFailedPMLoginAttempt(ip, cleanEmail)
     return { success: false, error: "Invalid credentials or unauthorized account." }
   }
+
+  console.info(`[PM Auth] Authenticated manager (${manager!.managerId}).`)
 
   clearPMLoginAttempts(ip, cleanEmail)
 
@@ -244,6 +337,19 @@ export async function getProductManagerSession(): Promise<PMSession | null> {
 
     const session = verifyPMSessionToken(token)
     if (!session) return null
+
+    const envManager = getEnvSpecialManager()
+    if (
+      envManager &&
+      session.managerId === envManager.managerId &&
+      session.email.toLowerCase() === envManager.email
+    ) {
+      return {
+        ...session,
+        role: envManager.role,
+        roles: envManager.roles,
+      }
+    }
 
     const manager = await getProductManagerByEmail(session.email).catch(() => null)
     const liveRoles = manager ? parsePMRoles(manager.role) : []
@@ -291,6 +397,7 @@ export async function requirePMSession(
  * Invalidate all active sessions for the current manager by bumping tokenVersion in DB.
  */
 export async function invalidateProductManagerSession(session: PMSession): Promise<void> {
+  if (session.managerId === ENV_MANAGER_ID) return
   try {
     const manager = await getProductManagerByEmail(session.email)
     if (manager) {
