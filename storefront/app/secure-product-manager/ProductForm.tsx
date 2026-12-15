@@ -138,7 +138,23 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
   // How to Use State
   const [howToUse, setHowToUse] = useState<ProductHowToStep[]>(() =>
     Array.isArray(initialData?.howToUse)
-      ? initialData.howToUse.map((s, idx) => ({ ...s, stepNumber: idx + 1 }))
+      ? initialData.howToUse
+          .map((s, idx) => {
+            const legacy = s as ProductHowToStep & { description?: string }
+            const instruction =
+              typeof legacy.instruction === "string" && legacy.instruction.trim()
+                ? legacy.instruction.trim()
+                : typeof legacy.description === "string"
+                  ? legacy.description.trim()
+                  : ""
+            return {
+              id: typeof legacy.id === "string" && legacy.id.trim() ? legacy.id.trim() : `step_${idx + 1}_${Date.now()}`,
+              stepNumber: idx + 1,
+              ...(typeof legacy.title === "string" && legacy.title.trim() ? { title: legacy.title.trim() } : {}),
+              instruction,
+            }
+          })
+          .filter((s) => Boolean(s.instruction))
       : []
   )
   const [stepTitle, setStepTitle] = useState("")
@@ -975,7 +991,12 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
         primaryVideo: videos.length > 0 ? videos[0].url : "",
         additionalVideos: videos,
         reviews,
-        howToUse: howToUse.map((s, idx) => ({ ...s, stepNumber: idx + 1 })),
+        howToUse: howToUse.map((s, idx) => ({
+          id: s.id || `step_${idx + 1}_${Date.now()}`,
+          stepNumber: idx + 1,
+          ...(s.title ? { title: s.title } : {}),
+          instruction: s.instruction,
+        })),
         colors,
         packOptions,
         length: parsedLength,

@@ -248,8 +248,19 @@ export async function POST(request: Request) {
     const body = await request.json()
     const parsed = createProductSchema.safeParse(body)
     if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0]
+      const fieldPath = firstIssue?.path?.length ? firstIssue.path.join(".") : undefined
+      const baseMessage = firstIssue?.message || "Validation failed"
+      const errorMessage = fieldPath ? `${fieldPath}: ${baseMessage}` : baseMessage
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Validation failed" },
+        {
+          error: errorMessage,
+          field: fieldPath,
+          issues: parsed.error.issues.map((issue) => ({
+            field: issue.path.join("."),
+            message: issue.message,
+          })),
+        },
         { status: 400 }
       )
     }

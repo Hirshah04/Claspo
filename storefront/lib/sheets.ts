@@ -2732,12 +2732,23 @@ async function fetchAllProductsFromSheets(): Promise<Product[]> {
                 const parsed = JSON.parse(r[17])
                 if (Array.isArray(parsed)) {
                   reviews = parsed
-                    .filter((rev): rev is ProductReviewItem => Boolean(rev && typeof rev === "object" && (!rev.productId || rev.productId === productId)))
-                    .map((rev) => ({
-                      ...rev,
-                      productId: rev.productId || productId,
-                      verified: rev.verified ?? Boolean(rev.orderId),
-                    }))
+                    .filter((rev): rev is Record<string, unknown> => Boolean(rev && typeof rev === "object" && (!rev.productId || rev.productId === productId)))
+                    .map((rev, idx) => {
+                      const rawRating = Number(rev.rating)
+                      const rating = Number.isFinite(rawRating)
+                        ? Math.min(5, Math.max(1, Math.round(rawRating)))
+                        : 5
+                      return {
+                        ...(rev as unknown as ProductReviewItem),
+                        id: typeof rev.id === "string" && rev.id.trim() ? rev.id.trim() : `rev_${productId}_${idx}`,
+                        productId: typeof rev.productId === "string" && rev.productId ? rev.productId : productId,
+                        reviewerName: typeof rev.reviewerName === "string" && rev.reviewerName.trim() ? rev.reviewerName.trim() : "Customer",
+                        title: typeof rev.title === "string" && rev.title.trim() ? rev.title.trim() : "Review",
+                        description: typeof rev.description === "string" ? rev.description.trim() : "",
+                        rating,
+                        verified: typeof rev.verified === "boolean" ? rev.verified : Boolean(rev.orderId),
+                      }
+                    })
                 }
               }
             } catch {}
@@ -2746,7 +2757,32 @@ async function fetchAllProductsFromSheets(): Promise<Product[]> {
             try {
               if (r[18]) {
                 const parsed = JSON.parse(r[18])
-                if (Array.isArray(parsed)) howToUse = parsed
+                if (Array.isArray(parsed)) {
+                  howToUse = parsed
+                    .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === "object"))
+                    .map((s, idx) => {
+                      const rawStep = s.stepNumber ?? s.step
+                      const stepNumber =
+                        typeof rawStep === "number" && Number.isFinite(rawStep) && rawStep >= 1
+                          ? Math.floor(rawStep)
+                          : idx + 1
+                      const instruction =
+                        typeof s.instruction === "string" && s.instruction.trim()
+                          ? s.instruction.trim()
+                          : typeof s.description === "string" && s.description.trim()
+                            ? s.description.trim()
+                            : ""
+                      const title =
+                        typeof s.title === "string" && s.title.trim() ? s.title.trim() : undefined
+                      return {
+                        id: typeof s.id === "string" && s.id.trim() ? s.id.trim() : `step_${stepNumber}_${idx}`,
+                        stepNumber,
+                        ...(title ? { title } : {}),
+                        instruction,
+                      }
+                    })
+                    .filter((s) => Boolean(s.instruction))
+                }
               }
             } catch {}
 
@@ -2848,9 +2884,12 @@ async function fetchAllProductsFromSheets(): Promise<Product[]> {
                         height: p.height !== undefined && p.height !== null && p.height !== "" && Number.isFinite(Number(p.height)) && Number(p.height) > 0
                           ? Number(p.height)
                           : null,
-                        actualWeight: p.actualWeight !== undefined && p.actualWeight !== null && p.actualWeight !== "" && Number.isFinite(Number(p.actualWeight)) && Number(p.actualWeight) > 0
-                          ? Number(p.actualWeight)
-                          : null,
+                        actualWeight: (() => {
+                          const rawW = p.actualWeight ?? p.weight
+                          return rawW !== undefined && rawW !== null && rawW !== "" && Number.isFinite(Number(rawW)) && Number(rawW) > 0
+                            ? Number(rawW)
+                            : null
+                        })(),
                         weightUnit: (p.weightUnit === "kg" ? "kg" : p.weightUnit === "g" ? "g" : null) as "g" | "kg" | null,
                       }
                     })

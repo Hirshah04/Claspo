@@ -10,42 +10,46 @@ import {
   deleteProductById,
 } from "@/lib/sheets"
 
+const optStr = z.string().nullish().transform((v) => v ?? undefined)
+const optNum = z.number().nullish().transform((v) => v ?? undefined)
+const optBool = z.boolean().nullish().transform((v) => v ?? undefined)
+
 const mediaItemSchema = z.object({
-  id: z.string().optional(),
+  id: optStr,
   url: z.string().url(),
-  publicId: z.string().optional(),
-  width: z.number().optional(),
-  height: z.number().optional(),
-  isPrimary: z.boolean().optional(),
+  publicId: optStr,
+  width: optNum,
+  height: optNum,
+  isPrimary: optBool,
 })
 
 const videoItemSchema = z.object({
-  id: z.string().optional(),
+  id: optStr,
   url: z.string().url(),
-  publicId: z.string().optional(),
-  thumbnail: z.string().optional(),
-  duration: z.number().optional(),
-  title: z.string().optional(),
+  publicId: optStr,
+  thumbnail: optStr,
+  duration: optNum,
+  title: optStr,
 })
 
 const reviewItemSchema = z.object({
   id: z.string().min(1),
-  productId: z.string().optional(),
-  customerId: z.string().optional(),
+  productId: optStr,
+  customerId: optStr,
   reviewerName: z.string().trim().min(1, "Reviewer name is required").max(100),
-  reviewerEmail: z.string().optional(),
-  orderId: z.string().optional(),
-  verified: z.boolean().optional(),
+  reviewerEmail: optStr,
+  orderId: optStr,
+  verified: optBool,
   title: z.string().trim().min(1, "Review title is required").max(150),
   description: z.string().trim().min(1, "Review description is required").max(2000),
   rating: z.number().int().min(1).max(5),
-  createdAt: z.string().optional(),
+  createdAt: optStr,
 })
 
 const howToStepSchema = z.object({
   id: z.string().min(1),
   stepNumber: z.number().int().min(1),
-  title: z.string().trim().max(150).optional(),
+  title: z.string().trim().max(150).nullish().transform((v) => v ?? undefined),
   instruction: z.string().trim().min(1, "Step instruction is required").max(2000),
 })
 
@@ -95,11 +99,11 @@ const updateProductSchema = z
     discountPrice: z.number().min(0).optional().nullable(),
     activeStock: z.number().int().min(0).optional(),
     stock: z.number().int().min(0).optional(),
-    length: z.number().positive("Length must be a positive number (cm)").optional(),
-    width: z.number().positive("Width must be a positive number (cm)").optional(),
-    height: z.number().positive("Height must be a positive number (cm)").optional(),
-    actualWeight: z.number().positive("Actual weight must be a positive number").optional(),
-    weightUnit: z.enum(["g", "kg"]).optional(),
+    length: z.number().positive("Length must be a positive number (cm)").nullish().transform((v) => v ?? undefined),
+    width: z.number().positive("Width must be a positive number (cm)").nullish().transform((v) => v ?? undefined),
+    height: z.number().positive("Height must be a positive number (cm)").nullish().transform((v) => v ?? undefined),
+    actualWeight: z.number().positive("Actual weight must be a positive number").nullish().transform((v) => v ?? undefined),
+    weightUnit: z.enum(["g", "kg"]).nullish().transform((v) => v ?? undefined),
     hsn: z.string().trim().min(1, "HSN code is required").max(20).optional(),
     igstRate: z.number().min(0, "IGST rate cannot be negative").optional(),
     cess: z.number().min(0, "CESS cannot be negative").optional(),
@@ -109,9 +113,9 @@ const updateProductSchema = z
     igstAmount: z.number().min(0, "IGST Amount cannot be negative").optional(),
     cgstAmount: z.number().min(0, "CGST Amount cannot be negative").optional(),
     status: z.enum(["Active", "Inactive"]).optional(),
-    primaryImage: z.string().optional(),
+    primaryImage: optStr,
     additionalImages: z.array(mediaItemSchema).optional(),
-    primaryVideo: z.string().optional(),
+    primaryVideo: optStr,
     additionalVideos: z.array(videoItemSchema).optional(),
     reviews: z.array(reviewItemSchema).optional(),
     howToUse: z.array(howToStepSchema).optional(),
@@ -203,8 +207,19 @@ export async function PUT(
     const body = await request.json()
     const parsed = updateProductSchema.safeParse(body)
     if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0]
+      const fieldPath = firstIssue?.path?.length ? firstIssue.path.join(".") : undefined
+      const baseMessage = firstIssue?.message || "Validation failed"
+      const errorMessage = fieldPath ? `${fieldPath}: ${baseMessage}` : baseMessage
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Validation failed" },
+        {
+          error: errorMessage,
+          field: fieldPath,
+          issues: parsed.error.issues.map((issue) => ({
+            field: issue.path.join("."),
+            message: issue.message,
+          })),
+        },
         { status: 400 }
       )
     }
