@@ -1006,17 +1006,47 @@ export default function ProductDetailClient({ product }: { product: Product }) {
                 </div>
               )}
 
-              {/* Product Description */}
+              {/* Short Product Summary */}
               {product.shortDescription && (
-                <p style={{ fontSize: 16, fontWeight: 600, color: "#17191C", marginBottom: 12, lineHeight: 1.55 }}>
+                <p style={{ fontSize: 15.5, fontWeight: 600, color: "#17191C", marginBottom: 0, lineHeight: 1.6 }}>
                   {product.shortDescription}
                 </p>
               )}
+            </div>
+          </div>
 
-              <div style={{ color: "#4B5563", fontSize: 15, lineHeight: 1.75, whiteSpace: "pre-line" }}>
-                {product.description ||
-                  "Thoughtfully engineered everyday solutions from CLASPO. Built for enduring performance, functional convenience, and lasting satisfaction."}
-              </div>
+          {/* Full-Width Horizontal Product Description */}
+          <div
+            style={{
+              marginTop: 32,
+              padding: "24px 28px",
+              background: "#FAFAFA",
+              border: "1px solid #E5E7EB",
+              borderRadius: 14,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 11.5,
+                fontWeight: 800,
+                textTransform: "uppercase",
+                letterSpacing: "0.08em",
+                color: "#F36B12",
+                marginBottom: 8,
+              }}
+            >
+              Product Description
+            </div>
+            <div
+              style={{
+                color: "#4B5563",
+                fontSize: 15,
+                lineHeight: 1.75,
+                whiteSpace: "pre-line",
+              }}
+            >
+              {product.description ||
+                "Thoughtfully engineered everyday solutions from CLASPO. Built for enduring performance, functional convenience, and lasting satisfaction."}
             </div>
           </div>
         </div>

@@ -25,6 +25,12 @@ export default async function SecureProductManagerLayout({
     redirect("/secure-product-login?error=unauthorized")
   }
 
+  let initialAcceptedCount = 0
+  if (canAccessPMPath(session.roles, "/secure-product-manager/order-tracking")) {
+    const counts = await getOrderStatusCountsFromSheet().catch(() => ({} as Record<string, number>))
+    initialAcceptedCount = counts["Accepted"] || 0
+  }
+
   const canViewOrders = canAccessPMPath(session.roles, "/secure-product-manager/order-tracking")
   const initialProcessingCount = canViewOrders
     ? ((await getOrderStatusCountsFromSheet())["Accepted"] ?? 0)
@@ -32,11 +38,7 @@ export default async function SecureProductManagerLayout({
 
   return (
     <div className="pm-portal-shell">
-      <PmSidebar
-        userEmail={session.email}
-        userRoles={session.roles}
-        initialProcessingCount={initialProcessingCount}
-      />
+      <PmSidebar userEmail={session.email} userRoles={session.roles} />
 
       {/* ── Main Work Area ── */}
       <div className="pm-container">

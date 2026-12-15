@@ -11,7 +11,6 @@ import { canAccessPMPath, getPMRoleLabel, type PMRole } from "@/lib/pm-roles"
 interface PmSidebarProps {
   userEmail: string
   userRoles: PMRole[]
-  initialProcessingCount?: number
 }
 
 const ORDER_PROCESSING_HREF = "/secure-product-manager/order-tracking"
@@ -150,63 +149,29 @@ const NAV_ITEMS = [
   },
 ]
 
-export default function PmSidebar({
-  userEmail,
-  userRoles,
-  initialProcessingCount = 0,
-}: PmSidebarProps) {
+export default function PmSidebar({ userEmail, userRoles }: PmSidebarProps) {
   const pathname = usePathname()
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [processingCount, setProcessingCount] = useState(initialProcessingCount)
-  const canViewOrders = canAccessPMPath(userRoles, ORDER_PROCESSING_HREF)
-
-  const fetchProcessingCount = useCallback(async () => {
-    if (!canViewOrders) return
-    try {
-      const res = await fetch("/api/product-manager/orders/processing-count", {
-        cache: "no-store",
-      })
-      if (!res.ok) return
-      const data = await res.json()
-      if (typeof data.count === "number" && Number.isFinite(data.count)) {
-        setProcessingCount(Math.max(0, data.count))
-      }
-    } catch {
-      // ignore transient polling errors
-    }
-  }, [canViewOrders])
-
-  useEffect(() => {
-    if (!canViewOrders) return
-    void fetchProcessingCount()
-
-    const interval = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void fetchProcessingCount()
-      }
-    }, 30000)
-
-    const onFocus = () => void fetchProcessingCount()
-    const onOrdersUpdated = (e: Event) => {
-      const delta = (e as CustomEvent<{ delta?: number }>).detail?.delta
-      if (typeof delta === "number" && Number.isFinite(delta) && delta !== 0) {
-        setProcessingCount((prev) => Math.max(0, prev + delta))
-      }
-      void fetchProcessingCount()
-    }
-
-    window.addEventListener("focus", onFocus)
-    window.addEventListener("pm-orders-updated", onOrdersUpdated)
-    return () => {
-      clearInterval(interval)
-      window.removeEventListener("focus", onFocus)
-      window.removeEventListener("pm-orders-updated", onOrdersUpdated)
-    }
-  }, [canViewOrders, fetchProcessingCount])
 
   useEffect(() => {
     setMobileOpen(false)
   }, [pathname])
+
+  useEffect(() => {
+    if (!canAccessPMPath(userRoles, "/secure-product-manager/order-tracking")) return
+    let cancelled = false
+    fetch("/api/product-manager/orders?page=1&limit=1", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.statusCounts) {
+          setAcceptedCount(Number(data.statusCounts.Accepted) || 0)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [pathname, userRoles])
 
   useEffect(() => {
     if (!mobileOpen) return
@@ -297,15 +262,7 @@ export default function PmSidebar({
               onClick={() => setMobileOpen(false)}
             >
               {item.icon}
-              <span className="pm-nav-label">{item.label}</span>
-              {item.href === ORDER_PROCESSING_HREF && (
-                <span
-                  className="pm-nav-badge"
-                  aria-label={`${processingCount} orders waiting for processing`}
-                >
-                  ({processingCount})
-                </span>
-              )}
+              <span>{item.label}</span>
             </Link>
           ))}
         </nav>
