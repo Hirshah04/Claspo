@@ -471,27 +471,6 @@ function LoginFormContent() {
             onFocus={(e) => (e.currentTarget.style.borderColor = "#F36B12")}
             onBlur={(e) => (e.currentTarget.style.borderColor = "#E5E7EB")}
           />
-          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
-            <button
-              type="button"
-              onClick={() => {
-                setView("forgot")
-                setError("")
-                setSuccessMsg("")
-              }}
-              style={{
-                background: "none",
-                border: "none",
-                fontSize: 12.5,
-                color: "#F36B12",
-                fontWeight: 600,
-                cursor: "pointer",
-                padding: 0,
-              }}
-            >
-              Forgot password?
-            </button>
-          </div>
         </div>
 
         <div style={{ marginBottom: 26 }}>
@@ -544,27 +523,6 @@ function LoginFormContent() {
             onFocus={(e) => (e.currentTarget.style.borderColor = "#F36B12")}
             onBlur={(e) => (e.currentTarget.style.borderColor = "#E5E7EB")}
           />
-          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
-            <button
-              type="button"
-              onClick={() => {
-                setView("forgot")
-                setError("")
-                setSuccessMsg("")
-              }}
-              style={{
-                background: "none",
-                border: "none",
-                fontSize: 12.5,
-                color: "#F36B12",
-                fontWeight: 600,
-                cursor: "pointer",
-                padding: 0,
-              }}
-            >
-              Forgot password?
-            </button>
-          </div>
         </div>
 
         <button
@@ -593,6 +551,28 @@ function LoginFormContent() {
         >
           {loading ? "Signing In…" : "Sign In to Portal"}
         </button>
+
+        <div style={{ textAlign: "center", marginTop: 14 }}>
+          <button
+            type="button"
+            onClick={() => {
+              setView("forgot")
+              setError("")
+              setSuccessMsg("")
+            }}
+            style={{
+              background: "none",
+              border: "none",
+              fontSize: 13,
+              color: "#F36B12",
+              fontWeight: 600,
+              cursor: "pointer",
+              padding: 0,
+            }}
+          >
+            Forgot password?
+          </button>
+        </div>
       </form>
       )}
 
