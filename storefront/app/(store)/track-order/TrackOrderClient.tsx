@@ -5,6 +5,7 @@ import { customerSignOut } from "@/lib/logout"
 import { useEffect, useState, useCallback } from "react"
 import Link from "next/link"
 import type { Order, OrderStatusHistoryItem, ReturnRequestRecord } from "@/lib/sheets"
+import { calculateEligibleRefundAmount } from "@/lib/return-refund"
 import { formatPrice } from "@/lib/format"
 import ClaspoLoader from "@/components/ClaspoLoader"
 import PaginationControls from "@/components/PaginationControls"
@@ -1301,19 +1302,10 @@ export default function TrackOrderClient() {
             {(() => {
               const isCancel = modalRequestType === "Cancellation"
               const isPaid = (returnModalOrder.paymentStatus || "").trim().toLowerCase() === "paid"
-              const paidTotal =
-                Math.round(
-                  (Number(returnModalOrder.totalAmount || returnModalOrder.amount || 0) +
-                    Number(returnModalOrder.discount || 0)) *
-                    100
-                ) / 100
-              const eligibleReturnAmount = isCancel
-                ? isPaid
-                  ? paidTotal
-                  : 0
-                : Number(returnModalOrder.subtotal) > 0
-                ? Number(returnModalOrder.subtotal)
-                : Number(returnModalOrder.totalAmount || returnModalOrder.amount || 0)
+              const eligibleReturnAmount = calculateEligibleRefundAmount({
+                order: returnModalOrder,
+                requestType: modalRequestType,
+              })
 
               const orderItemsPreview = (
                 <div style={{ display: "grid", gap: 8, padding: 12, background: "#F9FAFB", borderRadius: 10, border: "1px solid #E5E7EB" }}>

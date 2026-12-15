@@ -47,7 +47,7 @@ export default function OrdersClient({
   const [processingId, setProcessingId] = useState<string | null>(null)
   const [rejectModalOrder, setRejectModalOrder] = useState<Order | null>(null)
   const [rejectionReason, setRejectionReason] = useState("")
-  const [refundOnReject, setRefundOnReject] = useState(true)
+  const [refundOnReject, setRefundOnReject] = useState(false)
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null)
   const isFirstRender = useRef(true)
 

@@ -32,7 +32,7 @@ export default function OrderDetailClient({
   const [busy, setBusy] = useState(false)
   const [showRejectModal, setShowRejectModal] = useState(false)
   const [rejectionReason, setRejectionReason] = useState("")
-  const [refundOnReject, setRefundOnReject] = useState(order.paymentStatus === "Paid")
+  const [refundOnReject, setRefundOnReject] = useState(false)
 
   // Transition modal for adding optional remarks/tracking info
   const [actionModal, setActionModal] = useState<{
@@ -180,7 +180,7 @@ export default function OrderDetailClient({
       }
 
       const prevStatus = order.orderStatus || "Pending"
-      const nextStatus = data.order?.orderStatus || targetStatus
+      const nextStatus = data.order?.orderStatus || "Rejected"
       const delta =
         (nextStatus === "Accepted" ? 1 : 0) - (prevStatus === "Accepted" ? 1 : 0)
       window.dispatchEvent(new CustomEvent("pm-orders-updated", { detail: { delta } }))
