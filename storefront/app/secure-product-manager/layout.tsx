@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation"
 import { getProductManagerSession } from "@/lib/pm-auth"
+import { canAccessPMPath } from "@/lib/pm-roles"
+import { getOrderStatusCountsFromSheet } from "@/lib/sheets"
 import "@/styles/product-manager.css"
 import PmSidebar from "./PmSidebar"
 import PmNotificationBell from "./PmNotificationBell"
@@ -23,9 +25,19 @@ export default async function SecureProductManagerLayout({
     redirect("/secure-product-login?error=unauthorized")
   }
 
+  let initialAcceptedCount = 0
+  if (canAccessPMPath(session.roles, "/secure-product-manager/order-tracking")) {
+    const counts = await getOrderStatusCountsFromSheet().catch(() => ({} as Record<string, number>))
+    initialAcceptedCount = counts["Accepted"] || 0
+  }
+
   return (
     <div className="pm-portal-shell">
-      <PmSidebar userEmail={session.email} userRoles={session.roles} />
+      <PmSidebar
+        userEmail={session.email}
+        userRoles={session.roles}
+        initialAcceptedCount={initialAcceptedCount}
+      />
 
       {/* ── Main Work Area ── */}
       <div className="pm-container">

@@ -11,6 +11,7 @@ import { canAccessPMPath, getPMRoleLabel, type PMRole } from "@/lib/pm-roles"
 interface PmSidebarProps {
   userEmail: string
   userRoles: PMRole[]
+  initialAcceptedCount?: number
 }
 
 const NAV_ITEMS = [
@@ -63,7 +64,7 @@ const NAV_ITEMS = [
   },
   {
     href: "/secure-product-manager/order-tracking",
-    label: "Order Tracking",
+    label: "Order Processing",
     exact: false,
     icon: (
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -135,13 +136,34 @@ const NAV_ITEMS = [
   },
 ]
 
-export default function PmSidebar({ userEmail, userRoles }: PmSidebarProps) {
+export default function PmSidebar({
+  userEmail,
+  userRoles,
+  initialAcceptedCount = 0,
+}: PmSidebarProps) {
   const pathname = usePathname()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [acceptedCount, setAcceptedCount] = useState(initialAcceptedCount)
 
   useEffect(() => {
     setMobileOpen(false)
   }, [pathname])
+
+  useEffect(() => {
+    if (!canAccessPMPath(userRoles, "/secure-product-manager/order-tracking")) return
+    let cancelled = false
+    fetch("/api/product-manager/orders?page=1&limit=1", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.statusCounts) {
+          setAcceptedCount(Number(data.statusCounts.Accepted) || 0)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [pathname, userRoles])
 
   useEffect(() => {
     if (!mobileOpen) return
@@ -224,17 +246,37 @@ export default function PmSidebar({ userEmail, userRoles }: PmSidebarProps) {
         </div>
 
         <nav className="pm-sidebar-nav" aria-label="Product Management Navigation">
-          {NAV_ITEMS.filter((item) => canAccessPMPath(userRoles, item.href)).map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`pm-nav-link${isActive(item.href, item.exact) ? " active" : ""}`}
-              onClick={() => setMobileOpen(false)}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </Link>
-          ))}
+          {NAV_ITEMS.filter((item) => canAccessPMPath(userRoles, item.href)).map((item) => {
+            const active = isActive(item.href, item.exact)
+            const isOrderProcessing = item.href === "/secure-product-manager/order-tracking"
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`pm-nav-link${active ? " active" : ""}`}
+                onClick={() => setMobileOpen(false)}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+                {isOrderProcessing && (
+                  <span
+                    style={{
+                      marginLeft: "auto",
+                      fontSize: 11,
+                      fontWeight: 800,
+                      padding: "2px 8px",
+                      borderRadius: 999,
+                      background: active ? "rgba(255, 255, 255, 0.22)" : "rgba(243, 107, 18, 0.2)",
+                      color: active ? "#FFFFFF" : "#FDBA74",
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {acceptedCount}
+                  </span>
+                )}
+              </Link>
+            )
+          })}
         </nav>
 
         <div className="pm-sidebar-footer">

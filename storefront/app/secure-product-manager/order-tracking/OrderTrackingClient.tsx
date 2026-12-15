@@ -298,7 +298,7 @@ export default function OrderTrackingClient({
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
             <span style={{ fontSize: 24 }}>🚚</span>
             <h1 style={{ fontSize: 24, fontWeight: 800, color: "#17191C", margin: 0 }}>
-              Order Tracking Management
+              Order Processing Management
             </h1>
           </div>
           <p style={{ fontSize: 14, color: "#6B7280", margin: 0 }}>
@@ -1011,24 +1011,24 @@ export default function OrderTrackingClient({
                   {/* If awaiting acceptance */}
                   {(selectedOrder.orderStatus === "Pending" ||
                     (selectedOrder.orderStatus === "Processing" && !selectedOrder.acceptedAt)) && (
-                    <button
-                      type="button"
-                      disabled={processingId === selectedOrder.orderId}
-                      onClick={() => handleAdvanceStatus(selectedOrder, "Accepted", "Accepted by manager")}
-                      style={{
-                        padding: "8px 16px",
-                        borderRadius: 6,
-                        border: "1px solid #059669",
-                        background: "#059669",
-                        color: "#FFFFFF",
-                        fontSize: 13,
-                        fontWeight: 700,
-                        cursor: processingId === selectedOrder.orderId ? "wait" : "pointer",
-                      }}
-                    >
-                      Accept Order ✓
-                    </button>
-                  )}
+                      <button
+                        type="button"
+                        disabled={processingId === selectedOrder.orderId}
+                        onClick={() => handleAdvanceStatus(selectedOrder, "Accepted", "Accepted by manager")}
+                        style={{
+                          padding: "8px 16px",
+                          borderRadius: 6,
+                          border: "1px solid #059669",
+                          background: "#059669",
+                          color: "#FFFFFF",
+                          fontSize: 13,
+                          fontWeight: 700,
+                          cursor: processingId === selectedOrder.orderId ? "wait" : "pointer",
+                        }}
+                      >
+                        Accept Order ✓
+                      </button>
+                    )}
 
                   {/* Standard Next Stage button */}
                   {NEXT_AVAILABLE_ACTIONS[selectedOrder.orderStatus] && (
