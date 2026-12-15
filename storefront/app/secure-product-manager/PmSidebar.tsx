@@ -297,15 +297,7 @@ export default function PmSidebar({
               onClick={() => setMobileOpen(false)}
             >
               {item.icon}
-              <span className="pm-nav-label">{item.label}</span>
-              {item.href === ORDER_PROCESSING_HREF && (
-                <span
-                  className="pm-nav-badge"
-                  aria-label={`${processingCount} orders waiting for processing`}
-                >
-                  ({processingCount})
-                </span>
-              )}
+              <span>{item.label}</span>
             </Link>
           ))}
         </nav>

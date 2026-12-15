@@ -2,19 +2,42 @@ import type { AuthOptions } from "next-auth"
 import GoogleProvider from "next-auth/providers/google"
 import CredentialsProvider from "next-auth/providers/credentials"
 import bcrypt from "bcryptjs"
-import { getUserByEmail, appendUser, updateUser, logUserActivity, getUserByUsername } from "@/lib/sheets"
+import {
+  getAllUsers,
+  getUserByEmail,
+  appendUser,
+  updateUser,
+  logUserActivity,
+  type User,
+} from "@/lib/sheets"
 
-async function generateUniqueUsername(base: string): Promise<string> {
+function generateUniqueUsernameFromList(base: string, existingUsers: User[]): string {
+  const taken = new Set(existingUsers.map((u) => u.username.trim().toLowerCase()).filter(Boolean))
   const cleanBase = base.replace(/[^a-zA-Z0-9_]/g, "").toLowerCase() || "user"
   let candidate = cleanBase
   let counter = 1
 
-  while (await getUserByUsername(candidate)) {
+  while (taken.has(candidate)) {
     candidate = `${cleanBase}_${Math.random().toString(36).substring(2, 6)}`
     counter++
-    if (counter > 10) break
+    if (counter > 20) break
   }
   return candidate
+}
+
+let googleSignInLock: Promise<void> = Promise.resolve()
+async function withGoogleSignInLock<T>(fn: () => Promise<T>): Promise<T> {
+  let release!: () => void
+  const prev = googleSignInLock
+  googleSignInLock = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await prev
+  try {
+    return await fn()
+  } finally {
+    release()
+  }
 }
 
 const googleClientId = (process.env.GOOGLE_CLIENT_ID ?? "").replace(/^["']|["']$/g, "").trim()
@@ -78,7 +101,6 @@ export const authOptions: AuthOptions = {
     GoogleProvider({
       clientId: googleClientId,
       clientSecret: googleClientSecret,
-      allowDangerousEmailAccountLinking: true,
       authorization: {
         params: {
           prompt: "select_account",
@@ -96,61 +118,108 @@ export const authOptions: AuthOptions = {
     maxAge: 30 * 24 * 60 * 60, // 30 days
   },
   callbacks: {
-    async signIn({ user, account }) {
-      if (account?.provider === "google" && user.email) {
-        const email = user.email.toLowerCase()
+    async signIn({ user, account, profile }) {
+      if (account?.provider === "google") {
+        const googleProfile = profile as { email?: string; email_verified?: boolean } | undefined
+        const email = (user.email || googleProfile?.email || "").trim().toLowerCase()
+
+        if (!email) {
+          console.error("[Auth][Google] Rejected sign-in: missing email from Google profile.")
+          return false
+        }
+
+        if (googleProfile && googleProfile.email_verified !== true) {
+          console.warn("[Auth][Google] Rejected sign-in: Google email is not verified.")
+          return false
+        }
+
         try {
-          const existing = await getUserByEmail(email)
-          if (!existing) {
-            const rawBase = (user.name ?? email.split("@")[0])
-            const uniqueUsername = await generateUniqueUsername(rawBase)
-            const userId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`
-            const now = new Date().toISOString()
+          return await withGoogleSignInLock(async () => {
+            const allUsers = await getAllUsers()
+            const existing = allUsers.find((u) => u.email.toLowerCase() === email)
 
-            await appendUser({
-              userId,
-              fullName: user.name || "Customer",
-              username: uniqueUsername,
-              phoneNumber: "",
-              email,
-              passwordHash: "",
-              provider: "google",
-              profileImage: user.image || "",
-              emailVerified: now,
-              createdAt: now,
-              updatedAt: now,
-            })
+            if (!existing) {
+              const rawBase = user.name ?? email.split("@")[0]
+              const uniqueUsername = generateUniqueUsernameFromList(rawBase, allUsers)
+              const userId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`
+              const now = new Date().toISOString()
 
-            user.id = userId
-            ;(user as any).username = uniqueUsername
+              await appendUser({
+                userId,
+                fullName: user.name || "Customer",
+                username: uniqueUsername,
+                phoneNumber: "",
+                email,
+                passwordHash: "",
+                provider: "google",
+                profileImage: user.image || "",
+                emailVerified: now,
+                createdAt: now,
+                updatedAt: now,
+              })
 
-            await logUserActivity(
-              userId,
-              "USER_REGISTER_GOOGLE",
-              `Created account via Google OAuth (${email})`
-            ).catch(() => {})
-          } else {
-            user.id = existing.userId
-            if (existing.fullName) user.name = existing.fullName
-            ;(user as any).username = existing.username
+              user.id = userId
+              user.email = email
+              ;(user as any).username = uniqueUsername
 
-            // Update profile image if missing
-            if (user.image && !existing.profileImage) {
-              await updateUser(existing.userId, { profileImage: user.image })
+              console.info(`[Auth][Google] Created customer account (${userId}).`)
+              await logUserActivity(
+                userId,
+                "USER_REGISTER_GOOGLE",
+                `Created account via Google OAuth (${email})`
+              ).catch(() => {})
+            } else {
+              user.id = existing.userId
+              user.email = existing.email
+              if (existing.fullName) user.name = existing.fullName
+              ;(user as any).username = existing.username
+
+              const updates: Partial<User> = {}
+              if (user.image && !existing.profileImage) {
+                updates.profileImage = user.image
+              }
+              if (!existing.emailVerified) {
+                updates.emailVerified = new Date().toISOString()
+              }
+              if (Object.keys(updates).length > 0) {
+                await updateUser(existing.userId, updates).catch((err) => {
+                  console.warn(
+                    "[Auth][Google] Non-fatal customer profile update error:",
+                    err?.message || err
+                  )
+                })
+              }
+
+              console.info(
+                `[Auth][Google] Signed in existing customer (${existing.userId}, provider=${existing.provider}).`
+              )
+              await logUserActivity(
+                existing.userId,
+                "USER_LOGIN_GOOGLE",
+                `Logged in via Google OAuth (${email})`
+              ).catch(() => {})
             }
 
-            await logUserActivity(
-              existing.userId,
-              "USER_LOGIN_GOOGLE",
-              `Logged in via Google OAuth (${email})`
-            ).catch(() => {})
-          }
-        } catch (err) {
-          console.error("Google signIn callback error:", err)
+            return true
+          })
+        } catch (err: any) {
+          console.error(
+            "[Auth][Google] Rejected sign-in due to database error:",
+            err?.message || "Unknown error"
+          )
           return false
         }
       }
       return true
+    },
+    async redirect({ url, baseUrl }) {
+      if (url.startsWith("/")) return `${baseUrl}${url}`
+      try {
+        if (new URL(url).origin === baseUrl) return url
+      } catch {
+        // fallback to baseUrl
+      }
+      return baseUrl
     },
     async jwt({ token, user, trigger, session }) {
       if (user) {
