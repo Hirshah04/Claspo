@@ -6105,9 +6105,16 @@ export async function getOrderStatusCountsFromSheet(): Promise<Record<string, nu
     })
     const rows = res.data.values ?? []
     const counts: Record<string, number> = {}
+    const seenOrderIds = new Set<string>()
     for (const r of rows) {
-      if (!r[0]) continue
-      const status = String(r[14] || "Processing").trim() || "Processing"
+      const orderId = String(r[0] ?? "").trim()
+      if (!orderId || seenOrderIds.has(orderId)) continue
+      seenOrderIds.add(orderId)
+
+      const paymentStatus = String(r[13] ?? "").trim()
+      const status =
+        String(r[14] ?? "").trim() ||
+        (paymentStatus === "Paid" ? "Accepted" : "Processing")
       counts[status] = (counts[status] || 0) + 1
     }
     return counts

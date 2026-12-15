@@ -233,6 +233,19 @@ export default function OrderTrackingClient({
         prev.map((o) => (o.orderId === order.orderId ? updatedOrder : o))
       )
 
+      const prevStatus = order.orderStatus || "Processing"
+      const nextStatus = updatedOrder.orderStatus || targetStatus
+      if (prevStatus !== nextStatus) {
+        setStatusCounts((prev) => ({
+          ...prev,
+          [prevStatus]: Math.max(0, (prev[prevStatus] || 0) - 1),
+          [nextStatus]: (prev[nextStatus] || 0) + 1,
+        }))
+      }
+      const delta =
+        (nextStatus === "Accepted" ? 1 : 0) - (prevStatus === "Accepted" ? 1 : 0)
+      window.dispatchEvent(new CustomEvent("pm-orders-updated", { detail: { delta } }))
+
       if (selectedOrder && selectedOrder.orderId === order.orderId) {
         setSelectedOrder(updatedOrder)
         if (data.historyItem) {
@@ -298,7 +311,7 @@ export default function OrderTrackingClient({
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
             <span style={{ fontSize: 24 }}>🚚</span>
             <h1 style={{ fontSize: 24, fontWeight: 800, color: "#17191C", margin: 0 }}>
-              Order Tracking Management
+              Order Processing Management
             </h1>
           </div>
           <p style={{ fontSize: 14, color: "#6B7280", margin: 0 }}>

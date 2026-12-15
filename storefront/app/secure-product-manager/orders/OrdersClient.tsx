@@ -161,6 +161,11 @@ export default function OrdersClient({
       setOrders((prev) =>
         prev.map((o) => (o.orderId === order.orderId ? updatedOrder : o))
       )
+      const prevStatus = order.orderStatus || "Pending"
+      const nextStatus = updatedOrder.orderStatus || targetStatus
+      const delta =
+        (nextStatus === "Accepted" ? 1 : 0) - (prevStatus === "Accepted" ? 1 : 0)
+      window.dispatchEvent(new CustomEvent("pm-orders-updated", { detail: { delta } }))
       showToast("success", `Order ${order.orderId} moved to "${targetStatus}".`)
     } catch {
       showToast("error", `Network error while updating status to ${targetStatus}.`)
@@ -204,6 +209,8 @@ export default function OrdersClient({
       setOrders((prev) =>
         prev.map((o) => (o.orderId === targetOrder.orderId ? updatedOrder : o))
       )
+      const delta = (targetOrder.orderStatus || "Pending") === "Accepted" ? -1 : 0
+      window.dispatchEvent(new CustomEvent("pm-orders-updated", { detail: { delta } }))
       const extras: string[] = []
       if (data.stockRestored) extras.push("stock restored")
       if (data.refundIssued) extras.push("Razorpay refund initiated")
@@ -249,7 +256,7 @@ export default function OrdersClient({
             className="pm-btn pm-btn-secondary"
             style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13.5, fontWeight: 700 }}
           >
-            🚚 Order Tracking Board →
+            🚚 Order Processing Board →
           </Link>
         </div>
       </div>

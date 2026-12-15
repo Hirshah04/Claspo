@@ -138,6 +138,11 @@ export default function OrderDetailClient({
         return
       }
 
+      const prevStatus = order.orderStatus || "Pending"
+      const nextStatus = data.order?.orderStatus || targetStatus
+      const delta =
+        (nextStatus === "Accepted" ? 1 : 0) - (prevStatus === "Accepted" ? 1 : 0)
+      window.dispatchEvent(new CustomEvent("pm-orders-updated", { detail: { delta } }))
       setOrder(data.order)
       if (data.historyItem) {
         setHistory((prev) => [data.historyItem, ...prev])
@@ -174,6 +179,11 @@ export default function OrderDetailClient({
         return
       }
 
+      const prevStatus = order.orderStatus || "Pending"
+      const nextStatus = data.order?.orderStatus || targetStatus
+      const delta =
+        (nextStatus === "Accepted" ? 1 : 0) - (prevStatus === "Accepted" ? 1 : 0)
+      window.dispatchEvent(new CustomEvent("pm-orders-updated", { detail: { delta } }))
       setOrder(data.order)
       if (data.historyItem) {
         setHistory((prev) => [data.historyItem, ...prev])
@@ -212,7 +222,7 @@ export default function OrderDetailClient({
               textDecoration: "none",
             }}
           >
-            ← Order Tracking
+            ← Order Processing
           </Link>
           <span style={{ color: "#D1D5DB" }}>|</span>
           <Link
@@ -227,7 +237,7 @@ export default function OrderDetailClient({
               textDecoration: "none",
             }}
           >
-            🚚 Tracking Board
+            🚚 Processing Board
           </Link>
         </div>
 

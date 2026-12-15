@@ -6,7 +6,7 @@ import { paginateItems, sortByDateDesc } from "@/lib/pagination"
 import OrderTrackingClient from "./OrderTrackingClient"
 
 export const metadata = {
-  title: "Order Tracking Management – CLASPO Product Manager",
+  title: "Order Processing Management – CLASPO Product Manager",
 }
 
 export default async function OrderTrackingPage() {
