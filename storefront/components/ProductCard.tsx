@@ -401,13 +401,6 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
           {product.name}
         </Link>
 
-        {/* Part Number / Description */}
-        {product.partNumber && (
-          <div style={{ fontSize: "11.5px", color: "#747474", fontFamily: "monospace", marginBottom: availableColors.length > 0 ? 8 : 12 }}>
-            SKU: <span style={{ color: "#17191C", fontWeight: 600 }}>{product.partNumber}</span>
-          </div>
-        )}
-
         {/* Compact Available Colour Swatches */}
         {availableColors.length > 0 && (
           <div
